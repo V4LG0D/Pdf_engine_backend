@@ -1,8 +1,8 @@
-# src/server.py
 import socket
 import json
 import time
 import sys
+import traceback
 import convert
 
 HOST = '127.0.0.1'  
@@ -28,12 +28,14 @@ def process_and_stream(conn, request_data: dict):
                 send_final_result(conn, "error", "Fallo durante la conversión en Python.")
         
         elif action == 'convert_excel':
-            
-            # Creamos una función "puente" que el script de Excel podrá llamar
-            # cada vez que procese una nueva página.
+            ultimo_pct = -1
+
             def reporte_progreso(porcentaje, mensaje):
-                send_progress(conn, porcentaje, mensaje)
-            
+                nonlocal ultimo_pct
+                pct_int = int(porcentaje)
+                if pct_int > ultimo_pct:
+                    ultimo_pct = pct_int
+                    send_progress(conn, pct_int, mensaje)
             # Le pasamos esta función a convert.py
             success = convert.pdf_to_excel(
                 payload['input_path'], 
@@ -51,7 +53,11 @@ def process_and_stream(conn, request_data: dict):
             send_final_result(conn, "error", f"Acción '{action}' desconocida")
             
     except Exception as e:
-        send_final_result(conn, "error", str(e))
+        # Extrae la última línea del traceback (ej. "ValueError: ..." o "MemoryError")
+        tb_lines = traceback.format_exc().strip().splitlines()
+        detalle_error = tb_lines[-1] if tb_lines else str(e)
+        print(f"[SERVER ERROR]\n{traceback.format_exc()}")
+        send_final_result(conn, "error", detalle_error)
 
 def send_progress(conn, percent: int, message: str):
     """Envía un paquete JSON de progreso."""
